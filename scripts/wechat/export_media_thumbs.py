@@ -4,7 +4,6 @@
 Inputs (all local):
   raw snapshot:  ~/dav/archive/raw/wechat/<latest>_snapshot   (msg/attach + ...)
   decrypted:     ~/dav/archive/mid/wechat/decrypted            (message_resource.db ...)
-  backup list:   optional（<= raw 快照 backup_list.json，缺省全量）
   export:        ~/dav/archive/mid/wechat/export/messages.jsonl
 
 Output:
@@ -46,9 +45,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshot", default="")
     ap.add_argument("--decrypted", default=ARCHIVE + "/mid/wechat/decrypted")
-    ap.add_argument("--list", default="")
     ap.add_argument("--bytes-jsonl", default=ARCHIVE + "/mid/wechat/export/messages.jsonl")
     ap.add_argument("--out", default=ARCHIVE + "/mid/wechat/media")
+    ap.add_argument("--exclude-groups", action="store_true")
+    ap.add_argument("--only-chats", default="", help="逗号分隔，匹配 username 或显示名子串")
     args = ap.parse_args()
     if not args.snapshot:
         import glob
@@ -57,15 +57,22 @@ def main():
             print("no raw/wechat/*_snapshot, skip", file=sys.stderr)
             return 0
         args.snapshot = snaps[-1]
-    if args.list and os.path.exists(args.list):
-        bl = json.load(open(args.list, encoding="utf-8"))
-        chats = {it["username"] for it in bl["items"] if it.get("status") == "covered" and it.get("username")}
-    else:
-        chats = None
-
     rdb = os.path.join(args.decrypted, "message", "message_resource.db")
     c = sqlite3.connect("file:%s?mode=ro&immutable=1" % rdb, uri=True)
     id2name = {rowid: u for rowid, u in c.execute("SELECT rowid, user_name FROM ChatName2Id")}
+    import wechat_lib as wl
+    wdata = wl.WeChatData(args.decrypted)
+    chats = None
+    if args.exclude_groups or args.only_chats:
+        pats = [x.strip().lower() for x in args.only_chats.split(",") if x.strip()]
+        def _keep(u):
+            if args.exclude_groups and wdata.kind_of(u) == "群聊":
+                return False
+            if pats and not any(p in u.lower() or p in wdata.display_name(u).lower() for p in pats):
+                return False
+            return True
+        chats = {u for u in set(id2name.values()) if _keep(u)}
+
     chat_ids = {cid for cid, u in id2name.items() if (chats is None or u in chats)}
     print("chats in ChatName2Id:", len(chat_ids), "/", len(chats) if chats is not None else "(all)")
 

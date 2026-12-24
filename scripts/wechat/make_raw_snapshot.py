@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""wechat raw snapshot: copy db_storage + keys.json + 46 chats' attach + business/emoticon into raw/wechat/<date>_snapshot."""
+"""wechat raw snapshot: copy db_storage + keys.json (+ msg/attach, business/emoticon) into raw/wechat/<date>_snapshot.
+
+范围选项（空间优化，可按需）：--no-attach 不复制 msg/attach；--only-chats u1,u2 只复制这些会话的 attach。
+"""
 import argparse
 import hashlib
 import json
@@ -42,9 +45,11 @@ def _default_account() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--account", default="", help="xwechat_files 下的账号目录名（默认自动检测唯一账号）")
-    ap.add_argument("--list", default="", help="backup_list.json（默认取 raw/wechat 下已有的）")
     ap.add_argument("--keys", default="", help="keys.json（默认取 raw/wechat 下已有的）")
     ap.add_argument("--date", default=time.strftime("%Y-%m-%d"))
+    ap.add_argument("--no-attach", action="store_true", help="不复制 msg/attach（省空间）")
+    ap.add_argument("--only-chats", default="",
+                    help="只复制这些会话的 attach：逗号分隔的 username（如 wxid_xxx,123@chatroom）")
     args = ap.parse_args()
 
     account = args.account or _default_account()
@@ -55,34 +60,38 @@ def main() -> int:
     if not args.keys:
         cands = [ARCHIVE / "raw/wechat/keys.json"] + ([snaps[-1] / "keys.json"] if snaps else [])
         args.keys = next((str(c) for c in cands if c.exists()), "")
-    if not args.list:
-        cands = [ARCHIVE / "raw/wechat/backup_list.json"] + ([snaps[-1] / "backup_list.json"] if snaps else [])
-        args.list = next((str(c) for c in cands if c.exists()), "")
-    for nm, vv in (("keys", args.keys), ("list", args.list)):
-        if not vv or not Path(vv).exists():
-            sys.exit("缺少 %s.json（raw/wechat 下没有，请显式传 --%s）" % (nm, nm))
+    if not args.keys or not Path(args.keys).exists():
+        sys.exit("缺少 keys.json（raw/wechat 下没有，请先抓密钥或用 --keys 指定）")
     snap = ARCHIVE / "raw/wechat" / f"{args.date}_snapshot"
     if snap.exists():
         sys.exit(f"exists: {snap}")
 
     snap.mkdir(parents=True)
-    bl = json.load(open(args.list, encoding="utf-8"))
-    chats = [it["username"] for it in bl["items"] if it.get("status") == "covered" and it.get("username")]
 
     # 1) core
     clone(src / "db_storage", snap / "db_storage")
     shutil.copy2(args.keys, snap / "keys.json")
-    shutil.copy2(args.list, snap / "backup_list.json")
 
-    # 2) attach dirs for the covered chats only
-    (snap / "msg/attach").mkdir(parents=True)
+    # 2) attach（可选：全量 / 指定会话 / 不复制）
     n_attach = 0
-    for u in chats:
-        h = hashlib.md5(u.encode()).hexdigest()
-        d = src / "msg/attach" / h
-        if d.is_dir():
-            clone(d, snap / "msg/attach" / h)
-            n_attach += 1
+    attach_note = "none"
+    src_attach = src / "msg/attach"
+    if args.no_attach:
+        attach_note = "skipped"
+    elif args.only_chats:
+        (snap / "msg/attach").mkdir(parents=True)
+        wanted = [x.strip() for x in args.only_chats.split(",") if x.strip()]
+        for u in wanted:
+            h = hashlib.md5(u.encode()).hexdigest()
+            d = src_attach / h
+            if d.is_dir():
+                clone(d, snap / "msg/attach" / h)
+                n_attach += 1
+        attach_note = f"{n_attach}/{len(wanted)} chats"
+    elif src_attach.is_dir():
+        clone(src_attach, snap / "msg/attach")
+        n_attach = len([p for p in (snap / "msg/attach").iterdir() if p.is_dir()])
+        attach_note = f"all ({n_attach} chats)"
 
     # 3) emoticon cache
     if (src / "business/emoticon").is_dir():
@@ -109,8 +118,7 @@ def main() -> int:
         "method": "local-container-copy (APFS clone)",
         "acquired_at": args.date,
         "source": str(src),
-        "scope": ["db_storage", "keys.json", "backup_list.json",
-                  f"msg/attach ({n_attach}/{len(chats)} chats)", "business/emoticon"],
+        "scope": ["db_storage", "keys.json", f"msg/attach ({attach_note})", "business/emoticon"],
         "excluded": ["msg/video", "msg/file"],
         "counts": {"files": len(files), "bytes": sum(f["size"] for f in files),
                    "db_status": {s: sum(1 for v in db_status.values() if v == s) for s in ("ok", "bad", "no-key")}},

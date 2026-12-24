@@ -176,9 +176,7 @@ def validate(ch, p: Path):
         if snap and (snap / "db_storage").is_dir():
             if not _wechat_keys_path():
                 return "error", "raw 微信快照缺少 keys.json"
-            bl = _wechat_backup_list_path()
-            return "ok", "raw 快照 %s · keys ✓ · %s" % (
-                snap.name, ("backup_list: " + bl.name) if bl else "backup_list 无（全量导出）")
+            return "ok", "raw 快照 %s · keys ✓" % snap.name
     if not str(p):
         return "error", "未设置路径"
     if not p.exists():
@@ -397,18 +395,6 @@ def _wechat_keys_path():
     return None
 
 
-def _wechat_backup_list_path():
-    """backup_list.json 可选：raw/wechat/backup_list.json > 最新快照里的；都没有返回 None（全量导出）。"""
-    cands = [ARCHIVE / "raw/wechat/backup_list.json"]
-    snap = _latest_snapshot("wechat")
-    if snap:
-        cands.append(snap / "backup_list.json")
-    for c in cands:
-        if c.exists():
-            return c
-    return None
-
-
 def _sha256(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -466,16 +452,13 @@ def _wechat_steps(env, log):
     keys = _wechat_keys_path()
     if not keys:
         raise RuntimeError("raw/wechat 缺少 keys.json")
-    bl = _wechat_backup_list_path()
     env["WECHAT_DB_DIR"] = str(db)
-    log(f"db: {db} | keys: {keys} | backup_list: {bl or '(无 → 全量导出)'}")
+    log(f"db: {db} | keys: {keys}")
     _run([PY, str(WX / "decrypt_wechat_db.py"), "--db-dir", str(db), "--keys", str(keys),
           "--out-dir", str(mid / "decrypted")], env, log)
     me = _wechat_me(snap, db)
     cmd = [PY, str(WX / "export_wechat.py"), "--decrypted", str(mid / "decrypted"),
            "--out", str(mid / "export")]
-    if bl:
-        cmd += ["--list", str(bl)]
     if me:
         cmd += ["--me", me]
     else:
@@ -486,8 +469,6 @@ def _wechat_steps(env, log):
                "--decrypted", str(mid / "decrypted"),
                "--bytes-jsonl", str(mid / "export/messages.jsonl"),
                "--out", str(mid / "media")]
-        if bl:
-            cmd += ["--list", str(bl)]
         _run_soft(cmd, env, log, "export_media_thumbs")
     else:
         log("WARN 无 raw 快照，跳过图片缩略图（export_media_thumbs）")

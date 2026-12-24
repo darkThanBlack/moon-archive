@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""export_wechat.py — 按 backup_list.json 导出已覆盖会话。
+"""export_wechat.py — 导出已解密微信库里所有有消息的会话（可按 --only-chats / --exclude-groups 限范围）。
 
 输出（默认 ~/dav/archive/mid/wechat/export/）:
   messages.jsonl       每条消息一行（全字段）
@@ -170,10 +170,11 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     base = os.path.expanduser(os.environ.get("ARCHIVE_ROOT") or "~/dav/archive")
     ap.add_argument("--decrypted", default=os.path.join(base, 'mid/wechat/decrypted'))
-    ap.add_argument("--list", default="",
-                    help="backup_list.json（可选；不给或文件不存在则全量导出所有有消息的会话）")
     ap.add_argument("--out", default=os.path.join(base, 'mid/wechat/export'))
     ap.add_argument("--me", default="", help="我的 wxid（默认自动探测）")
+    ap.add_argument("--exclude-groups", action="store_true", help="不导出群聊（省空间）")
+    ap.add_argument("--only-chats", default="",
+                    help="只导出这些会话：逗号分隔，匹配 username 或显示名子串")
     args = ap.parse_args()
 
     data = ew.WeChatData(args.decrypted, me=args.me or None)
@@ -184,13 +185,14 @@ def main() -> int:
             if m:
                 data.me = m.group(1)
                 break
-    if args.list and os.path.exists(args.list):
-        bl = json.load(open(args.list, encoding="utf-8"))
-        items = [it for it in bl["items"] if it.get("status") == "covered" and it.get("username")]
-        print("backup_list:", args.list, "items:", len(items))
+    items = full_chat_items(data)
+    if args.exclude_groups or args.only_chats:
+        before = len(items)
+        items = ew.filter_chat_items(data, items, exclude_groups=args.exclude_groups,
+                                     only_chats=args.only_chats)
+        print("范围筛选: %d → %d 个会话" % (before, len(items)))
     else:
-        items = full_chat_items(data)
-        print("backup_list: (none) → 全量导出", len(items), "个会话")
+        print("导出全部会话:", len(items))
     chats_dir = os.path.join(args.out, "chats")
     os.makedirs(chats_dir, exist_ok=True)
     for old in os.listdir(chats_dir):

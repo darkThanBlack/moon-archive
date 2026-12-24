@@ -227,6 +227,21 @@ def render_message(local_type, content):
 # Data loading
 # ---------------------------------------------------------------------------
 
+def filter_chat_items(data, items, exclude_groups=False, only_chats=""):
+    """按用户指定的范围过滤会话 (username / 显示名 子串匹配，逗号分隔)。"""
+    pats = [x.strip().lower() for x in (only_chats or "").split(",") if x.strip()]
+    out = []
+    for it in items:
+        u = it["username"]
+        name = it.get("name") or data.display_name(u)
+        if exclude_groups and data.kind_of(u) == "群聊":
+            continue
+        if pats and not any(p in u.lower() or p in name.lower() for p in pats):
+            continue
+        out.append(it)
+    return out
+
+
 class WeChatData:
     def __init__(self, src, me=None):
         self.src = src
