@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archive · 搜索</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f5; --panel: #ffffff; --fg: #1c1c1e; --muted: #6e7178;
+    --line: rgba(0,0,0,.08); --line-2: rgba(0,0,0,.14);
+    --accent: #3b6ef6; --accent-fg: #ffffff; --accent-soft: rgba(59,110,246,.10);
+    --mark: #fde68a; --mark-fg: #1c1c1e;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 18px rgba(0,0,0,.05);
+    --c-wechat: #0f9d58; --c-claude: #c2410c; --c-cherry: #be185d; --c-dish: #0e7490;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121316; --panel: #1a1c20; --fg: #e8eaee; --muted: #959aa3;
+      --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.16);
+      --accent: #7a9dff; --accent-fg: #0d1120; --accent-soft: rgba(122,157,255,.14);
+      --mark: #6b5310; --mark-fg: #ffe9a8; --shadow: none;
+      --c-wechat: #3ecf72; --c-claude: #fb923c; --c-cherry: #f472b6; --c-dish: #22d3ee;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  mark { background: var(--mark); color: var(--mark-fg); border-radius: 3px; padding: 0 2px; }
+
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; pointer-events: none; overflow: hidden; }
+  #bar::before { content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 100%; background: var(--accent); opacity: 0; animation: slide 1s linear infinite; }
+  body.loading #bar::before { opacity: 1; transition: opacity .15s; }
+  @keyframes slide { to { left: 100%; } }
+
+  .top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid var(--line); }
+  .top-inner { max-width: 900px; margin: 0 auto; padding: 14px 18px 12px; }
+  .brandrow { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .brand { font-weight: 750; font-size: 15px; letter-spacing: .01em; }
+  .brand::after { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: 2px; }
+  .tagline { font-size: 12px; color: var(--muted); }
+  .bar { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; padding: 0 6px 0 12px; height: 46px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
+  .bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .bar svg { flex: none; opacity: .4; width: 17px; height: 17px; }
+  #q { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 15px; }
+  #q::placeholder { color: var(--muted); }
+  .go { flex: none; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-fg); padding: 7px 16px; font-size: 13px; font-weight: 650; cursor: pointer; }
+  .go:hover { filter: brightness(1.06); }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .sel { appearance: none; -webkit-appearance: none; background-color: var(--panel); background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'/></svg>"); background-repeat: no-repeat; background-position: right 10px center; border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 26px 5px 11px; font-size: 12.5px; cursor: pointer; }
+  .sel:hover { border-color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-2); background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+  .chip:hover { border-color: var(--muted); }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 650; }
+  .chip.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .chip:disabled { opacity: .4; cursor: not-allowed; }
+  .dates { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+  .dates[hidden] { display: none; }
+  .dates input { border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); padding: 3px 6px; font-size: 12px; }
+  .sortbox { margin-left: auto; display: inline-flex; background: var(--panel); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px; }
+  .sortbox[hidden] { display: none; }
+  .sortbox button { border: 0; background: transparent; border-radius: 999px; padding: 3px 11px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .sortbox button.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+
+  main { max-width: 900px; margin: 0 auto; padding: 16px 18px 80px; }
+  #active { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 2px 10px; }
+  #active:empty { display: none; }
+  #convchip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stat { font-size: 12.5px; color: var(--muted); margin: 0 2px 10px; }
+  .stat:empty { display: none; }
+
+  .res { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px 9px; margin-bottom: 10px; transition: border-color .12s, box-shadow .12s; }
+  .res:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
+  .rhead { display: flex; gap: 10px; align-items: flex-start; }
+  .av { position: relative; overflow: hidden; flex: none; width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 650; background: color-mix(in srgb, var(--cc, var(--muted)) 15%, transparent); color: var(--cc, var(--muted)); }
+  .av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ch-wechat { --cc: var(--c-wechat); } .ch-claude { --cc: var(--c-claude); } .ch-cherry { --cc: var(--c-cherry); } .ch-dish { --cc: var(--c-dish); } .ch-other { --cc: var(--muted); }
+  .rt { flex: 1; min-width: 0; }
+  .rt1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .cname { font-weight: 650; font-size: 13.5px; max-width: min(100%, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .badge.ch { background: color-mix(in srgb, var(--cc) 12%, transparent); color: var(--cc); border-color: color-mix(in srgb, var(--cc) 25%, transparent); }
+  .rt2 { font-size: 12px; color: var(--muted); margin-top: 1px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .score { flex: none; margin-top: 2px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  .rbody { margin: 9px 2px 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  details.full { margin: 8px 2px 0; }
+  details.full summary { cursor: pointer; font-size: 12px; color: var(--accent); list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+  details.full summary::-webkit-details-marker { display: none; }
+  details.full summary::before { content: "▸"; font-size: 10px; transition: transform .1s; }
+  details.full[open] summary::before { transform: rotate(90deg); }
+  details.full pre { margin: 8px 0 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13.5px; line-height: 1.65; max-height: 420px; overflow: auto; }
+  .ract { display: flex; gap: 2px; flex-wrap: wrap; margin: 8px 0 2px -8px; }
+  .act { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 7px; cursor: pointer; }
+  .act:hover { background: var(--bg); color: var(--fg); }
+  .ctx { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .ctx[hidden] { display: none; }
+  .ctx-item { padding: 6px 10px; border-radius: 9px; background: var(--bg); border: 1px solid transparent; }
+  .ctx-item.cur { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .ctx-meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .ctx-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .ctx-loading { font-size: 12px; color: var(--muted); }
+
+  .morewrap { display: flex; justify-content: center; margin: 16px 0 8px; }
+  .morewrap[hidden] { display: none; }
+  .more { border: 1px solid var(--line-2); background: var(--panel); border-radius: 999px; padding: 7px 20px; font-size: 13px; cursor: pointer; }
+  .more:hover { border-color: var(--accent); color: var(--accent); }
+  .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
+  .empty .t { font-size: 15px; color: var(--fg); margin-bottom: 4px; font-weight: 600; }
+  .home { padding: 40px 4px 20px; }
+  .home h2 { margin: 0 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .home .sub { color: var(--muted); font-size: 13.5px; }
+  .home .label { font-size: 12px; color: var(--muted); margin: 20px 0 8px; }
+  .hints { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hint { border: 1px solid var(--line-2); background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+  .hint:hover { border-color: var(--accent); color: var(--accent); }
+
+  @media (max-width: 560px) {
+    .top-inner { padding: 10px 12px; }
+    main { padding: 12px 12px 60px; }
+    .brandrow { margin-bottom: 8px; }
+    .go { padding: 7px 12px; }
+    .sortbox { margin-left: 0; }
+    .cname { max-width: 56vw; }
+  }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div class="top">
+  <div class="top-inner">
+    <div class="brandrow"><span class="brand">archive</span><span class="tagline">个人记录库 · 搜索</span></div>
+    <form class="bar" id="form" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.6-3.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="搜索全部记录：人名、群名、一句话、关键词…" aria-label="搜索">
+      <button class="go" type="submit">搜索</button>
+    </form>
+    <div class="filters">
+      <select class="sel" id="f_channel" aria-label="渠道"><option value="">全部渠道</option></select>
+      <select class="sel" id="f_conv_kind" aria-label="会话类型"><option value="">全部会话类型</option></select>
+      <select class="sel" id="f_kind" aria-label="消息类型">
+        <option value="">全部类型</option>
+        <option value="text">文本</option><option value="sticker">表情</option><option value="image">图片</option>
+        <option value="quote">引用</option><option value="link">链接</option><option value="voice">语音</option>
+        <option value="video">视频</option><option value="file">文件</option><option value="miniprogram">小程序</option>
+        <option value="location">位置</option><option value="card">卡片</option><option value="chatrecord">合并转发</option>
+        <option value="system">系统消息</option><option value="app_other">其他</option><option value="unknown">未知</option>
+        <option value="doc">文档</option>
+      </select>
+      <select class="sel" id="f_time" aria-label="时间">
+        <option value="">不限时间</option>
+        <option value="7">近 7 天</option>
+        <option value="30">近 30 天</option>
+        <option value="90">近 90 天</option>
+        <option value="365">近一年</option>
+        <option value="year">今年</option>
+        <option value="lastyear">去年</option>
+        <option value="custom">自定义…</option>
+      </select>
+      <span class="dates" id="custom_dates" hidden>
+        <input type="date" id="d_since" aria-label="开始日期"> — <input type="date" id="d_until" aria-label="结束日期">
+      </span>
+      <button type="button" class="chip" id="f_me">只看我发的</button>
+      <button type="button" class="chip" id="f_vec">语义</button>
+      <button type="button" class="chip ghost" id="clear" hidden>清除筛选</button>
+      <div class="sortbox" id="sortbox">
+        <button type="button" data-sort="relevance" class="active">相关度</button>
+        <button type="button" data-sort="time">最新</button>
+      </div>
+    </div>
+  </div>
+</div>
+<main>
+  <div id="active"></div>
+  <div class="stat" id="stat"></div>
+  <div id="out"></div>
+  <div id="morewrap" class="morewrap" hidden><button class="more" id="more" type="button">加载更多</button></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+const CH_FALLBACK = {wechat: '微信', 'claude-code': 'Claude Code', 'cherry-studio': 'Cherry Studio', 'dish-rd': '菜品研发'};
+const CH_CLASS = {wechat: 'wechat', 'claude-code': 'claude', 'cherry-studio': 'cherry', 'dish-rd': 'dish'};
+let CH_NAMES = Object.assign({}, CH_FALLBACK);
+const chInfo = id => ({name: CH_NAMES[id] || id || '未知', cls: CH_CLASS[id] || 'other'});
+
+const KIND_LABEL = {text: '文本', sticker: '表情', image: '图片', quote: '引用', link: '链接', voice: '语音', video: '视频', file: '文件', miniprogram: '小程序', location: '位置', card: '卡片', chatrecord: '合并转发', system: '系统消息', app_other: '其他', unknown: '未知', doc: '文档'};
+const CONV_KIND_LABEL = {'私聊': '私聊', '群聊': '群聊', '文件传输助手': '文件传输助手', session: 'AI 会话', topic: 'AI 话题', doc: '文档'};
+const CONV_KINDS_BY_CH = {wechat: ['私聊', '群聊', '文件传输助手'], 'claude-code': ['session'], 'cherry-studio': ['topic'], 'dish-rd': ['doc']};
+
+let S = {q: '', channel: '', conv_kind: '', kind: '', time: '', since: '', until: '', me: false, vec: false, sort: 'relevance', convId: '', convName: '', limit: 40};
+let VEC_OK = true, LAST = [], abortCtl = null, debTimer = null;
+
+// ---------- url <-> state ----------
+function parseUrl() {
+  const p = new URLSearchParams(location.search);
+  S.q = p.get('q') || '';
+  S.channel = p.get('channel') || '';
+  S.conv_kind = p.get('conv_kind') || '';
+  S.kind = p.get('kind') || '';
+  S.time = p.get('time') || '';
+  S.since = p.get('since') || '';
+  S.until = p.get('until') || '';
+  S.me = p.get('me') === '1';
+  S.vec = p.get('vec') === '1';
+  S.sort = p.get('sort') === 'time' ? 'time' : 'relevance';
+  S.convId = p.get('conv_id') || '';
+  S.convName = p.get('conv_name') || '';
+  S.limit = Math.max(40, Math.min(200, parseInt(p.get('limit') || '40', 10) || 40));
+}
+function saveUrl() {
+  const p = new URLSearchParams();
+  if (S.q) p.set('q', S.q);
+  if (S.channel) p.set('channel', S.channel);
+  if (S.conv_kind) p.set('conv_kind', S.conv_kind);
+  if (S.kind) p.set('kind', S.kind);
+  if (S.time) {
+    p.set('time', S.time);
+    if (S.time === 'custom') { if (S.since) p.set('since', S.since); if (S.until) p.set('until', S.until); }
+  }
+  if (S.me) p.set('me', '1');
+  if (S.vec) p.set('vec', '1');
+  if (S.sort === 'time') p.set('sort', 'time');
+  if (S.convId) { p.set('conv_id', S.convId); if (S.convName) p.set('conv_name', S.convName); }
+  if (S.limit > 40) p.set('limit', String(S.limit));
+  const qs = p.toString();
+  history.replaceState(null, '', qs ? '/?' + qs : '/');
+}
+
+// ---------- controls ----------
+function updateConvKindOptions(selected) {
+  const kinds = (S.channel && CONV_KINDS_BY_CH[S.channel])
+    ? CONV_KINDS_BY_CH[S.channel]
+    : Array.from(new Set(Object.values(CONV_KINDS_BY_CH).flat()));
+  $('f_conv_kind').innerHTML = '<option value="">全部会话类型</option>' +
+    kinds.map(k => `<option value="${esc(k)}">${esc(CONV_KIND_LABEL[k] || k)}</option>`).join('');
+  $('f_conv_kind').value = kinds.includes(selected) ? selected : '';
+}
+function syncControls() {
+  $('f_channel').value = S.channel;
+  updateConvKindOptions(S.conv_kind);
+  S.conv_kind = $('f_conv_kind').value;
+  $('f_kind').value = S.kind;
+  $('f_time').value = S.time;
+  $('custom_dates').hidden = S.time !== 'custom';
+  $('d_since').value = S.since;
+  $('d_until').value = S.until;
+  $('f_me').classList.toggle('on', !!S.me);
+  $('f_vec').classList.toggle('on', !!S.vec);
+  Array.from($('sortbox').querySelectorAll('button')).forEach(b => b.classList.toggle('active', b.dataset.sort === S.sort));
+  updateClearBtn();
+}
+function readControls() {
+  S.q = $('q').value.trim();
+  S.channel = $('f_channel').value;
+  S.conv_kind = $('f_conv_kind').value;
+  S.kind = $('f_kind').value;
+  S.time = $('f_time').value;
+  if (S.time === 'custom') { S.since = $('d_since').value; S.until = $('d_until').value; }
+  else { S.since = ''; S.until = ''; }
+  S.me = $('f_me').classList.contains('on');
+  S.vec = $('f_vec').classList.contains('on');
+}
+function rangeParams() {
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const now = new Date();
+  if (S.time === 'custom') {
+    const o = {};
+    if (S.since) o.since = S.since;
+    if (S.until) o.until = S.until + ' 23:59:59';
+    return o;
+  }
+  if (!S.time) return {};
+  if (S.time === 'year') return {since: `${now.getFullYear()}-01-01`};
+  if (S.time === 'lastyear') return {since: `${now.getFullYear() - 1}-01-01`, until: `${now.getFullYear() - 1}-12-31 23:59:59`};
+  const days = parseInt(S.time, 10) || 0;
+  if (!days) return {};
+  return {since: ymd(new Date(now.getTime() - days * 864e5))};
+}
+
+// ---------- highlight / time ----------
+function queryTokens() {
+  const q = S.q.trim();
+  if (!q) return [];
+  const parts = q.split(/\s+/).filter(Boolean).map(s => s.replace(/^["']|["']$/g, ''));
+  const set = new Set([q]);
+  parts.forEach(p => { if (p) set.add(p); });
+  return Array.from(set).sort((a, b) => b.length - a.length);
+}
+function hl(text) {
+  const t = text == null ? '' : String(text);
+  const toks = queryTokens().filter(Boolean);
+  if (!toks.length) return esc(t);
+  const re = new RegExp('(' + toks.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+  return t.split(re).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
+}
+function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.replace(' ', 'T'));
+  if (isNaN(d)) return iso;
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const diff = now - d;
+  if (diff >= 0 && diff < 60e3) return '刚刚';
+  if (diff >= 0 && diff < 3600e3) return `${Math.floor(diff / 60e3)} 分钟前`;
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, now)) return `今天 ${hm}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (sameDay(d, y)) return `昨天 ${hm}`;
+  if (diff >= 0 && diff < 7 * 864e5) return `${Math.floor(diff / 864e5)} 天前`;
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+// ---------- recents ----------
+function recents() { try { return JSON.parse(localStorage.getItem('archive.search.recent') || '[]'); } catch (e) { return []; } }
+function pushRecent(q) {
+  if (!q) return;
+  try {
+    const r = recents().filter(x => x !== q);
+    r.unshift(q);
+    localStorage.setItem('archive.search.recent', JSON.stringify(r.slice(0, 8)));
+  } catch (e) {}
+}
+
+// ---------- render ----------
+function updateClearBtn() {
+  $('clear').hidden = !(S.channel || S.conv_kind || S.kind || S.time || S.me || S.vec || S.convId);
+}
+function renderConvChip() {
+  const el = $('active');
+  el.innerHTML = S.convId ? `<button class="chip on" id="convchip" type="button">只看会话：${esc(S.convName || S.convId)} ✕</button>` : '';
+  updateClearBtn();
+  const b = $('convchip');
+  if (b) b.onclick = () => { S.convId = ''; S.convName = ''; renderConvChip(); doSearch(); };
+}
+function renderHome() {
+  LAST = [];
+  $('stat').textContent = '';
+  $('morewrap').hidden = true;
+  $('active').innerHTML = '';
+  const rec = recents();
+  $('out').innerHTML = `<div class="home">
+    <h2>搜索你的全部记录</h2>
+    <div class="sub">微信私聊与群聊、Claude Code 会话、Cherry Studio 对话、菜品研发文档。<br>全文检索为主，也可以切到「语义」按意思找。</div>
+    ${rec.length ? `<div class="label">最近搜索</div><div class="hints">${rec.map(q => `<button class="hint" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
+    <div class="label">小提示</div>
+    <div class="sub">多个词用空格隔开；可以按渠道 / 会话类型 / 消息类型 / 时间筛选；结果里点「看上下文」能看这条前后几条消息。</div>
+  </div>`;
+}
+function avatarImg(x) {
+  if (x.channel !== 'wechat') return '';
+  const u = x.sender || x.conv || '';
+  if (!u) return '';
+  return `<img src="/api/avatar?u=${encodeURIComponent(u)}" alt="" loading="lazy" onerror="this.remove()">`;
+}
+function cardHtml(x, i) {
+  const ci = chInfo(x.channel);
+  const cname = x.conv_name || x.conv || '(未命名)';
+  const m = String(cname).match(/[\p{L}\p{N}]/u);
+  const av = m ? m[0].toUpperCase() : '·';
+  const body = x.snippet || x.text || '';
+  const full = x.text || '';
+  const hasMore = full && full !== body;
+  const k = x.kind || '';
+  const ck = x.conv_kind || '';
+  return `<article class="res" data-idx="${i}">
+    <div class="rhead">
+      <span class="av ch-${ci.cls}">${esc(av)}${avatarImg(x)}</span>
+      <div class="rt">
+        <div class="rt1">
+          <span class="cname" title="${esc(cname)}">${esc(cname)}</span>
+          <span class="badge ch ch-${ci.cls}">${esc(ci.name)}</span>
+          ${ck && x.channel === 'wechat' ? `<span class="badge">${esc(CONV_KIND_LABEL[ck] || ck)}</span>` : ''}
+          ${k && k !== 'text' ? `<span class="badge">${esc(KIND_LABEL[k] || k)}</span>` : ''}
+        </div>
+        <div class="rt2">
+          ${!x.is_me && x.sender_name ? `<span>${esc(x.sender_name)}</span>` : ''}
+          ${x.time_iso ? `<span><time title="${esc(x.time_iso)}">${esc(fmtTime(x.time_iso))}</time></span>` : ''}
+        </div>
+      </div>
+      ${x.score != null ? `<span class="score" title="向量相似度">${Number(x.score).toFixed(3)}</span>` : ''}
+    </div>
+    <div class="rbody">${hl(body)}</div>
+    ${hasMore ? `<details class="full"><summary>展开全文</summary><pre>${hl(full)}</pre></details>` : ''}
+    <div class="ract">
+      ${x.id != null ? '<button class="act" type="button" data-act="ctx">看上下文</button>' : ''}
+      <button class="act" type="button" data-act="copy">复制</button>
+      ${x.conv ? '<button class="act" type="button" data-act="conv">只看该会话</button>' : ''}
+    </div>
+    <div class="ctx" hidden></div>
+  </article>`;
+}
+function renderResults(d, ms) {
+  const list = d.results || [];
+  LAST = list;
+  renderConvChip();
+  if (!list.length) {
+    $('stat').textContent = '';
+    $('out').innerHTML = `<div class="empty"><div class="t">没有找到 “${esc(S.q)}”</div><div>试试更短的关键词，或者放宽筛选条件。</div></div>`;
+    $('morewrap').hidden = true;
+    return;
+  }
+  const n = list.length;
+  const statText = S.vec
+    ? (S.sort === 'time' ? `语义召回 ${n} 条 · 按时间排序` : `按语义相似度显示 ${n} 条`)
+    : (d.total > n ? `共约 ${d.total} 条，显示前 ${n} 条` : `找到 ${n} 条`);
+  $('stat').textContent = statText + ` · ${Math.max(1, Math.round(ms))} ms`;
+  $('out').innerHTML = list.map(cardHtml).join('');
+  const canMore = d.has_more && n < 200;
+  $('morewrap').hidden = !canMore;
+  if (canMore) $('more').textContent = `加载更多（已显示 ${n} 条）`;
+}
+
+// ---------- search ----------
+async function doSearch(opts = {}) {
+  readControls();
+  if (!S.q) { saveUrl(); renderHome(); return; }
+  if (!opts.keepLimit) S.limit = 40;
+  saveUrl();
+  if (abortCtl) abortCtl.abort();
+  const ac = new AbortController();
+  abortCtl = ac;
+  document.body.classList.add('loading');
+  const t0 = performance.now();
+  const p = new URLSearchParams({q: S.q, limit: String(S.limit)});
+  if (S.channel) p.set('channel', S.channel);
+  if (S.conv_kind) p.set('conv_kind', S.conv_kind);
+  if (S.kind) p.set('kind', S.kind);
+  if (S.me) p.set('me', '1');
+  if (S.convId) p.set('conv_id', S.convId);
+  p.set('sort', S.sort);
+  const rp = rangeParams();
+  for (const k in rp) p.set(k, rp[k]);
+  try {
+    const r = await fetch((S.vec ? '/api/vsearch?' : '/api/search?') + p, {signal: ac.signal});
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    if (abortCtl !== ac) return;
+    renderResults(d, performance.now() - t0);
+    pushRecent(S.q);
+  } catch (e) {
+    if (e.name === 'AbortError' || abortCtl !== ac) return;
+    $('stat').textContent = '';
+    $('out').innerHTML = `<div class="empty"><div class="t">搜索失败</div><div>${esc(e.message || e)}</div></div>`;
+    $('morewrap').hidden = true;
+  } finally {
+    if (abortCtl === ac) { abortCtl = null; document.body.classList.remove('loading'); }
+  }
+}
+
+// ---------- events ----------
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  return ok;
+}
+$('out').addEventListener('click', async e => {
+  const hint = e.target.closest('.hint');
+  if (hint) { $('q').value = hint.dataset.q; doSearch(); return; }
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const art = btn.closest('.res');
+  const x = LAST[+art.dataset.idx];
+  if (!x) return;
+  const act = btn.dataset.act;
+  if (act === 'copy') {
+    const ok = await copyText(x.text || '');
+    const old = btn.textContent;
+    btn.textContent = ok ? '已复制' : '复制失败';
+    setTimeout(() => { btn.textContent = old; }, 1200);
+  } else if (act === 'conv') {
+    S.convId = x.conv || '';
+    S.convName = x.conv_name || x.conv || '';
+    doSearch();
+  } else if (act === 'ctx') {
+    const box = art.querySelector('.ctx');
+    if (!box.hidden) { box.hidden = true; btn.textContent = '看上下文'; return; }
+    box.hidden = false;
+    btn.textContent = '收起上下文';
+    if (box.dataset.loaded) return;
+    box.innerHTML = '<div class="ctx-loading">加载中…</div>';
+    try {
+      const d = await (await fetch(`/api/context?id=${encodeURIComponent(x.id)}&before=3&after=3`)).json();
+      if (d.error) throw new Error(d.error);
+      box.dataset.loaded = '1';
+      box.innerHTML = (d.records || []).map(r => `<div class="ctx-item ${r.current ? 'cur' : ''}">
+        <div class="ctx-meta">${esc(r.sender_name || '')}${r.time_iso ? ` · ${esc(fmtTime(r.time_iso))}` : ''}</div>
+        <div class="ctx-text">${hl(r.text || '')}</div></div>`).join('');
+    } catch (err) {
+      box.innerHTML = `<div class="ctx-loading">上下文不可用：${esc(err.message || err)}</div>`;
+    }
+  }
+});
+
+$('form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(debTimer); doSearch(); });
+$('q').addEventListener('input', () => {
+  clearTimeout(debTimer);
+  debTimer = setTimeout(() => {
+    readControls();
+    if (!S.q) { saveUrl(); renderHome(); } else doSearch();
+  }, 260);
+});
+$('q').addEventListener('search', () => { clearTimeout(debTimer); doSearch(); });
+$('f_channel').addEventListener('change', () => {
+  S.channel = $('f_channel').value;
+  S.conv_kind = '';
+  updateConvKindOptions('');
+  doSearch();
+});
+$('f_conv_kind').addEventListener('change', () => doSearch());
+$('f_kind').addEventListener('change', () => doSearch());
+$('f_time').addEventListener('change', () => {
+  S.time = $('f_time').value;
+  $('custom_dates').hidden = S.time !== 'custom';
+  doSearch();
+});
+$('d_since').addEventListener('change', () => doSearch());
+$('d_until').addEventListener('change', () => doSearch());
+$('f_me').addEventListener('click', () => { $('f_me').classList.toggle('on'); doSearch(); });
+$('f_vec').addEventListener('click', () => {
+  if ($('f_vec').disabled) return;
+  $('f_vec').classList.toggle('on');
+  S.vec = $('f_vec').classList.contains('on');
+  doSearch();
+});
+$('clear').addEventListener('click', () => {
+  S.channel = ''; S.conv_kind = ''; S.kind = ''; S.time = ''; S.since = ''; S.until = '';
+  S.me = false; S.vec = false; S.convId = ''; S.convName = '';
+  syncControls();
+  doSearch();
+});
+$('sortbox').addEventListener('click', e => {
+  const b = e.target.closest('button[data-sort]');
+  if (!b) return;
+  S.sort = b.dataset.sort;
+  syncControls();
+  doSearch();
+});
+$('more').addEventListener('click', () => {
+  S.limit = Math.min(200, S.limit + 40);
+  doSearch({keepLimit: true});
+});
+document.addEventListener('keydown', e => {
+  const tag = (document.activeElement || {}).tagName || '';
+  const typing = /INPUT|TEXTAREA|SELECT/.test(tag);
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('q').focus(); $('q').select(); }
+  else if (e.key === '/' && !typing) { e.preventDefault(); $('q').focus(); }
+});
+
+// ---------- boot ----------
+async function boot() {
+  try {
+    const st = await (await fetch('/api/state')).json();
+    (st.channels || []).forEach(c => {
+      CH_NAMES[c.id] = c.name || c.id;
+      const o = document.createElement('option');
+      o.value = c.id; o.textContent = c.name || c.id;
+      $('f_channel').appendChild(o);
+    });
+    if (!st.vec_exists) {
+      VEC_OK = false;
+      $('f_vec').disabled = true;
+      $('f_vec').title = '还没有语义向量（在 /admin 勾选 P5 并更新/重建）';
+    }
+  } catch (e) {}
+  parseUrl();
+  if (!VEC_OK) S.vec = false;
+  $('q').value = S.q;
+  syncControls();
+  if (S.q) doSearch(); else renderHome();
+}
+boot();
+</script>
+</body>
+</html>

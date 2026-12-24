@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archive admin</title>
+<style>
+  :root { color-scheme: light dark; --fg: CanvasText; --bg: Canvas; --card: color-mix(in srgb, CanvasText 4%, Canvas); --line: color-mix(in srgb, CanvasText 16%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 16px 22px 8px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+  .sub { font-size: 12px; opacity: .65; }
+  .sysenv { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; opacity: .85; margin-top: 6px; }
+  nav.tabs { display: flex; gap: 4px; padding: 8px 22px 0; border-bottom: 1px solid var(--line); }
+  nav.tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; padding: 6px 16px; background: transparent; font-size: 13px; cursor: pointer; color: var(--fg); opacity: .65; }
+  nav.tabs button.active { background: var(--card); border-color: var(--line); opacity: 1; font-weight: 600; }
+  main { max-width: 1000px; margin: 0 auto; padding: 12px 22px 100px; }
+  .tabpane { display: none; }
+  .tabpane.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+  .card h2 { margin: 0 0 2px; font-size: 15px; }
+  .desc { font-size: 12px; opacity: .7; margin-bottom: 8px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); margin: 2px 4px 2px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=text], input[type=search], select { font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  input[type=text], input[type=search] { flex: 1 1 260px; }
+  button { font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  button.primary { background: #2d6cdf; color: #fff; border-color: #2d6cdf; }
+  button:disabled { opacity: .45; cursor: default; }
+  .status { font-size: 12px; margin: 6px 0 2px; }
+  .status.ok { color: #1a7f37; } .status.warn { color: #9a6700; } .status.error { color: #cf222e; } .status.na { opacity: .6; }
+  .meta { font-size: 12px; opacity: .8; display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 8px; }
+  #searchout .res { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
+  .rhead { font-size: 11px; opacity: .7; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .rbody { margin-top: 2px; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  .me { padding: 0 6px; border-radius: 999px; background: #2d6cdf; color: #fff; font-size: 10px; }
+  #jobpanel { position: fixed; left: 0; right: 0; bottom: 0; max-height: 42vh; background: var(--bg); border-top: 1px solid var(--line); display: none; flex-direction: column; }
+  #jobhead { padding: 5px 22px; font-size: 12px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
+  #joblog { margin: 0; padding: 8px 22px 14px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+<header>
+  <h1>archive admin <a href="/" target="_blank" style="font-size:12px;font-weight:400;margin-left:10px">打开搜索页 ↗</a></h1>
+  <div class="sysenv" id="sysenv"></div>
+  <div class="sub" id="semhint" style="margin-top:4px"></div>
+</header>
+<nav class="tabs">
+  <button id="tab-channels" class="active" onclick="switchTab('channels')">渠道</button>
+  <button id="tab-settings" onclick="switchTab('settings')">设置</button>
+</nav>
+<main>
+  <section id="pane-channels" class="tabpane active">
+    <div class="row" style="margin: 2px 2px 6px">
+      <label style="font-size:12px"><input type="checkbox" id="opt_sem"> 构建时包含 P5 语义向量（embed.py；需 Ollama + bge-m3，默认关）</label>
+    </div>
+    <div id="channels"></div>
+  </section>
+  <section id="pane-settings" class="tabpane">
+    <div class="card">
+      <h2>数据根</h2>
+      <div class="row">
+        <input type="text" id="root" placeholder="~/dav/archive">
+        <button onclick="pickDir('root')">选择…</button>
+        <button onclick="saveRoot()">保存</button>
+        <button onclick="resetRoot()">默认值</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Ollama（P5 语义向量）</h2>
+      <div class="row">
+        <span class="sub">地址</span>
+        <input type="text" id="ol_url" placeholder="http://127.0.0.1:11434" style="flex:1 1 200px">
+        <span class="sub">模型</span>
+        <input type="text" id="ol_model" placeholder="bge-m3" style="flex:0 1 140px">
+        <button onclick="saveOllama()">保存</button>
+        <button onclick="resetOllama()">默认值</button>
+      </div>
+      <div class="sub" id="ol_hint" style="margin-top:4px"></div>
+    </div>
+  </section>
+</main>
+
+<div id="jobpanel">
+  <div id="jobhead"><span id="jobtitle"></span><button onclick="hideJob()">收起</button></div>
+  <pre id="joblog"></pre>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let STATE = null, polling = null;
+
+async function load() { STATE = await (await fetch('/api/state')).json(); render(); }
+
+function switchTab(name) {
+  ['channels', 'settings'].forEach(t => {
+    $('tab-' + t).classList.toggle('active', t === name);
+    $('pane-' + t).classList.toggle('active', t === name);
+  });
+}
+
+function render() {
+  $('sysenv').innerHTML = STATE.sys_env.map(e => `<span><b>${esc(e.label)}</b> ${esc(e.value)}</span>`).join('');
+  $('semhint').textContent = `数据根：${STATE.archive_root} · mid: ${STATE.mid_exists ? '已建' : '未建'} · 语义向量: ${STATE.vec_exists ? '已建' : '未建'}`;
+  $('root').value = STATE.archive_root;
+  $('ol_url').value = STATE.ollama_url || '';
+  $('ol_model').value = STATE.embed_model || '';
+  $('ol_hint').textContent = `安装: ${STATE.ollama_installed ? '已找到 ollama' : '未找到 ollama'} · 状态: ${STATE.ollama}`;
+  $('channels').innerHTML = STATE.channels.map(c => `
+    <div class="card">
+      <h2>${esc(c.name)} <span class="sub">${esc(c.id)}</span></h2>
+      <div class="desc">${esc(c.desc)}</div>
+      <div>${c.env.map(e => `<span class="pill">${esc(e.label)}: ${esc(e.value)}</span>`).join('')}</div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="src-${c.id}" value="${esc(c.source)}" placeholder="源路径">
+        <button onclick="pickDir('src-${c.id}')">选择…</button>
+        <button onclick="savePath('${c.id}')">保存路径</button>
+        <button onclick="resetPath('${c.id}')">默认值</button>
+      </div>
+      <div class="status ${c.status}">${c.status === 'ok' ? '✓' : c.status === 'warn' ? '⚠' : c.status === 'error' ? '✗' : '·'} ${esc(c.message)}</div>
+      <div class="meta">
+        <span>源大小：${esc(c.size_text || '—')}</span>
+        <span>预估：${esc(c.estimate || '—')}</span>
+        <span>上次更新：${esc(c.last_update || '从未')}</span>
+      </div>
+      <div class="row">
+        <button class="primary" onclick="run('${c.id}','update')">更新（增量）</button>
+        <button onclick="run('${c.id}','rebuild')">重建（全量）</button>
+      </div>
+    </div>`).join('');
+}
+
+// ---------- directory picker（macOS 原生 choose folder） ----------
+async function pickDir(targetId) {
+  const el = $(targetId);
+  const cur = el ? el.value.trim() : '';
+  const r = await fetch('/api/pick_dir?default=' + encodeURIComponent(cur));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) { alert(d.error || ('HTTP ' + r.status)); return; }
+  if (d.path && el) el.value = d.path;
+}
+
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+async function saveOllama() {
+  try { await post('/api/ollama', {url: $('ol_url').value.trim(), model: $('ol_model').value.trim()}); await load(); }
+  catch (e) { alert(e.message); }
+}
+async function resetOllama() {
+  $('ol_url').value = 'http://127.0.0.1:11434'; $('ol_model').value = 'bge-m3'; await saveOllama();
+}
+async function saveRoot() {
+  try { await post('/api/set_root', {path: $('root').value.trim()}); await load(); }
+  catch (e) { alert(e.message); }
+}
+async function resetRoot() { $('root').value = STATE.default_root || ''; await saveRoot(); }
+async function savePath(ch) {
+  try { await post('/api/set_source', {channel: ch, path: $('src-' + ch).value.trim()}); await load(); }
+  catch (e) { alert(e.message); }
+}
+async function resetPath(ch) {
+  const c = STATE.channels.find(x => x.id === ch);
+  $('src-' + ch).value = c.default_source;
+  await savePath(ch);
+}
+
+
+async function run(ch, mode) {
+  try {
+    const d = await post('/api/run', {channel: ch, mode, semantic: $('opt_sem').checked});
+    showJob(d.job); poll(d.job);
+  } catch (e) { alert(e.message); }
+}
+function showJob(id) { $('jobpanel').style.display = 'flex'; $('jobtitle').textContent = '任务 ' + id; $('joblog').textContent = ''; }
+function hideJob() { $('jobpanel').style.display = 'none'; }
+function poll(id) {
+  clearTimeout(polling);
+  polling = setTimeout(async () => {
+    const j = await (await fetch('/api/job?id=' + encodeURIComponent(id))).json();
+    $('jobtitle').textContent = `任务 ${j.id} · ${j.status}` + (j.status === 'running' ? ' …' : '');
+    const pre = $('joblog'); pre.textContent = (j.log || []).join('\n'); pre.scrollTop = pre.scrollHeight;
+    if (j.status === 'running') poll(id); else load();
+  }, 600);
+}
+
+load();
+</script>
+</body>
+</html>
