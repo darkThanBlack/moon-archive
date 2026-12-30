@@ -46,6 +46,9 @@ def _filters(q_args):
     if q_args.get("conv_exact"):
         where.append("r.conv = ?")
         params.append(q_args["conv_exact"])
+    if q_args.get("conv_name"):
+        where.append("r.conv_name = ?")
+        params.append(q_args["conv_name"])
     since = _to_ts(q_args.get("since"))
     until = _to_ts(q_args.get("until"))
     if since is not None:
@@ -69,12 +72,13 @@ def _row(r):
 
 
 def run_search(conn, q, limit=20, channel=None, me=False, conv=None, since=None, until=None,
-               conv_kind=None, kind=None, conv_exact=None, sort=None):
+               conv_kind=None, kind=None, conv_exact=None, conv_name=None, sort=None):
     expr0 = textseg.query_expr(q)
     if not expr0:
         return []
     flt = {"channel": channel, "me": me, "conv": conv, "conv_exact": conv_exact,
-           "since": since, "until": until, "conv_kind": conv_kind, "kind": kind}
+           "conv_name": conv_name, "since": since, "until": until,
+           "conv_kind": conv_kind, "kind": kind}
     where, params = _filters(flt)
     order = "r.ts DESC, r.id DESC" if sort == "time" else "score"
 
@@ -125,13 +129,14 @@ def run_search(conn, q, limit=20, channel=None, me=False, conv=None, since=None,
 
 
 def count_matches(conn, q, channel=None, me=False, conv=None, since=None, until=None,
-                  conv_kind=None, kind=None, conv_exact=None):
+                  conv_kind=None, kind=None, conv_exact=None, conv_name=None):
     """AND 语义下的匹配总数（用于 UI 的"共 N 条"）。"""
     expr = textseg.query_expr(q)
     if not expr:
         return 0
     where, params = _filters({"channel": channel, "me": me, "conv": conv,
-                              "conv_exact": conv_exact, "since": since, "until": until,
+                              "conv_exact": conv_exact, "conv_name": conv_name,
+                              "since": since, "until": until,
                               "conv_kind": conv_kind, "kind": kind})
     try:
         return conn.execute(
@@ -139,6 +144,30 @@ def count_matches(conn, q, channel=None, me=False, conv=None, since=None, until=
             f"WHERE records_fts MATCH ?{where}", (expr, *params)).fetchone()[0]
     except Exception:  # noqa: BLE001
         return 0
+
+
+def list_convs(conn, channel=None, conv_kind=None, q=None, limit=500):
+    """列出有数据的会话（单选筛选用）。每条：channel/conv/conv_name/conv_kind/count/last_iso。"""
+    where, params = [], []
+    if channel:
+        where.append("channel = ?")
+        params.append(channel)
+    if conv_kind:
+        where.append("conv_kind = ?")
+        params.append(conv_kind)
+    if q:
+        where.append("(conv LIKE ? OR conv_name LIKE ?)")
+        params += [f"%{q}%", f"%{q}%"]
+    sql = ("SELECT channel, conv, conv_name, conv_kind, count(*) AS n, "
+           "max(ts) AS last_ts, max(time_iso) AS last_iso FROM records")
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += (" GROUP BY channel, conv, conv_name, conv_kind"
+            " ORDER BY (last_ts IS NULL), last_ts DESC, n DESC LIMIT ?")
+    rows = conn.execute(sql, (*params, limit)).fetchall()
+    return [{"channel": ch, "conv": conv, "conv_name": name, "conv_kind": kind,
+             "count": n, "last_iso": last_iso}
+            for ch, conv, name, kind, n, _ts, last_iso in rows]
 
 
 def make_snippet(text, q, width=60):

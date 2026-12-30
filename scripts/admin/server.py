@@ -190,7 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             flt = dict(channel=get("channel") or None, me=get("me") == "1",
                        conv_kind=get("conv_kind") or None, kind=get("kind") or None,
                        since=get("since") or None, until=get("until") or None,
-                       conv=get("conv") or None, conv_exact=get("conv_id") or None)
+                       conv=get("conv") or None, conv_exact=get("conv_id") or None,
+                       conv_name=get("conv_name") or None)
             if u.path == "/api/search":
                 dbp = channels.ARCHIVE / "mid/records.sqlite"
                 if not dbp.exists():
@@ -222,6 +223,26 @@ class Handler(BaseHTTPRequestHandler):
                     d["text"] = d["text"][:1500] + "…"
             return self._json(200, {"q": q, "results": res, "total": len(res),
                                     "has_more": len(res) == limit})
+        if u.path == "/api/convs":
+            qs = parse_qs(u.query)
+            get = lambda k, d="": (qs.get(k) or [d])[0]
+            dbp = channels.ARCHIVE / "mid/records.sqlite"
+            if not dbp.exists():
+                return self._json(500, {"error": "mid/records.sqlite 不存在（还没 build）"})
+            try:
+                limit = max(1, min(int(get("limit", "500") or 500), 1000))
+            except ValueError:
+                limit = 500
+            import sqlite3
+            from archive_mcp.query import list_convs
+            conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)
+            try:
+                rows = list_convs(conn, channel=get("channel") or None,
+                                  conv_kind=get("conv_kind") or None,
+                                  q=get("q").strip() or None, limit=limit)
+            finally:
+                conn.close()
+            return self._json(200, {"convs": rows})
         if u.path == "/api/context":
             qs = parse_qs(u.query)
             get = lambda k, d="": (qs.get(k) or [d])[0]

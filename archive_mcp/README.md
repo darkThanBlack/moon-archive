@@ -35,6 +35,6 @@
     textseg.py    检索切词：中文 bigram + 类型化数字实体（手机号/身份证/银行卡/日期/验证码）
     query.py      全文检索（FTS5 + 上述切词）
     semantic.py   向量检索（numpy + Ollama embed）
-    server.py     MCP stdio server：archive_search / archive_turns / archive_recall /
-                  archive_semantic / archive_context / archive_style
+    server.py     MCP stdio server：archive_search / archive_convs / archive_turns /
+                  archive_recall / archive_semantic / archive_context / archive_style
     http_server.py  Streamable HTTP 传输（POST /mcp；GET /healthz）

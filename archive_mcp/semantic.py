@@ -54,7 +54,7 @@ def embed_query(q: str) -> np.ndarray:
 
 
 def search(q, limit=10, channel=None, me=False, conv_kind=None, kind=None, since=None,
-           until=None, conv=None, conv_exact=None, sort=None):
+           until=None, conv=None, conv_exact=None, conv_name=None, sort=None):
     from .query import _filters
 
     items, mat = _load()
@@ -68,7 +68,8 @@ def search(q, limit=10, channel=None, me=False, conv_kind=None, kind=None, since
         blk = mat[i:i + 20000].astype(np.float32)
         scores[i:i + len(blk)] = blk @ v
     flt = {"channel": channel, "me": me, "conv": conv, "conv_exact": conv_exact,
-           "since": since, "until": until, "conv_kind": conv_kind, "kind": kind}
+           "conv_name": conv_name, "since": since, "until": until,
+           "conv_kind": conv_kind, "kind": kind}
     where, params0 = _filters(flt)
     k = min(n, max(limit * 10, 200))
     if where:

@@ -3,7 +3,8 @@
 
 用法:
   python3 scripts/views/search.py "查询词" [--channel wechat] [--me]
-         [--conv 名称] [--since 2024-01-01] [--until 2025-01-01]
+         [--conv 名称] [--conv-id wxid] [--conv-name 显示名]
+         [--since 2024-01-01] [--until 2025-01-01]
          [--limit 20] [--json]
 """
 import argparse
@@ -28,6 +29,8 @@ def main() -> int:
     ap.add_argument("--channel")
     ap.add_argument("--me", action="store_true")
     ap.add_argument("--conv")
+    ap.add_argument("--conv-id", dest="conv_id", help="会话 id 精确匹配（wxid / 微信号 / 群 id）")
+    ap.add_argument("--conv-name", dest="conv_name", help="会话显示名精确匹配")
     ap.add_argument("--conv-kind", dest="conv_kind")
     ap.add_argument("--kind")
     ap.add_argument("--since")
@@ -38,7 +41,8 @@ def main() -> int:
 
     conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     res = run_search(conn, a.query, limit=a.limit, channel=a.channel, me=a.me,
-                     conv=a.conv, since=a.since, until=a.until,
+                     conv=a.conv, conv_exact=a.conv_id, conv_name=a.conv_name,
+                     since=a.since, until=a.until,
                      conv_kind=a.conv_kind, kind=a.kind)
     conn.close()
     if a.json:

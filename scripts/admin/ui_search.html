@@ -140,6 +140,7 @@
     <div class="filters">
       <select class="sel" id="f_channel" aria-label="渠道"><option value="">全部渠道</option></select>
       <select class="sel" id="f_conv_kind" aria-label="会话类型"><option value="">全部会话类型</option></select>
+      <select class="sel" id="f_conv" aria-label="会话"><option value="">全部会话</option></select>
       <select class="sel" id="f_kind" aria-label="消息类型">
         <option value="">全部类型</option>
         <option value="text">文本</option><option value="sticker">表情</option><option value="image">图片</option>
@@ -192,7 +193,7 @@ const CONV_KIND_LABEL = {'私聊': '私聊', '群聊': '群聊', '文件传输�
 const CONV_KINDS_BY_CH = {wechat: ['私聊', '群聊', '文件传输助手'], 'claude-code': ['session'], 'cherry-studio': ['topic'], 'dish-rd': ['doc']};
 
 let S = {q: '', channel: '', conv_kind: '', kind: '', time: '', since: '', until: '', me: false, vec: false, sort: 'relevance', convId: '', convName: '', limit: 40};
-let VEC_OK = true, LAST = [], abortCtl = null, debTimer = null;
+let VEC_OK = true, LAST = [], CONVS = [], abortCtl = null, debTimer = null;
 
 // ---------- url <-> state ----------
 function parseUrl() {
@@ -239,10 +240,39 @@ function updateConvKindOptions(selected) {
     kinds.map(k => `<option value="${esc(k)}">${esc(CONV_KIND_LABEL[k] || k)}</option>`).join('');
   $('f_conv_kind').value = kinds.includes(selected) ? selected : '';
 }
+async function loadConvs() {
+  const p = new URLSearchParams();
+  if (S.channel) p.set('channel', S.channel);
+  try {
+    const d = await (await fetch('/api/convs?' + p)).json();
+    CONVS = d.convs || [];
+  } catch (e) { CONVS = []; }
+  renderConvSelect();
+}
+function renderConvSelect() {
+  const sel = $('f_conv');
+  if (!sel) return;
+  const groups = {};
+  CONVS.forEach(c => { (groups[c.channel] || (groups[c.channel] = [])).push(c); });
+  let html = '<option value="">全部会话</option>';
+  Object.keys(groups).forEach(ch => {
+    html += `<optgroup label="${esc(chInfo(ch).name)}">` + groups[ch].map(c => {
+      const kind = c.conv_kind ? (CONV_KIND_LABEL[c.conv_kind] || c.conv_kind) : '';
+      const label = `${c.conv_name || c.conv}${kind ? ' · ' + kind : ''}`;
+      return `<option value="${esc(c.conv)}" data-name="${esc(c.conv_name || c.conv)}" title="${esc(c.conv)}">${esc(label)}</option>`;
+    }).join('') + '</optgroup>';
+  });
+  if (S.convId && !CONVS.some(c => c.conv === S.convId)) {
+    html += `<option value="${esc(S.convId)}" data-name="${esc(S.convName || S.convId)}">${esc(S.convName || S.convId)}</option>`;
+  }
+  sel.innerHTML = html;
+  sel.value = S.convId || '';
+}
 function syncControls() {
   $('f_channel').value = S.channel;
   updateConvKindOptions(S.conv_kind);
   S.conv_kind = $('f_conv_kind').value;
+  $('f_conv').value = S.convId || '';
   $('f_kind').value = S.kind;
   $('f_time').value = S.time;
   $('custom_dates').hidden = S.time !== 'custom';
@@ -482,6 +512,7 @@ $('out').addEventListener('click', async e => {
   } else if (act === 'conv') {
     S.convId = x.conv || '';
     S.convName = x.conv_name || x.conv || '';
+    renderConvSelect();
     doSearch();
   } else if (act === 'ctx') {
     const box = art.querySelector('.ctx');
@@ -515,10 +546,20 @@ $('q').addEventListener('search', () => { clearTimeout(debTimer); doSearch(); })
 $('f_channel').addEventListener('change', () => {
   S.channel = $('f_channel').value;
   S.conv_kind = '';
+  S.convId = '';
+  S.convName = '';
   updateConvKindOptions('');
+  loadConvs();
   doSearch();
 });
 $('f_conv_kind').addEventListener('change', () => doSearch());
+$('f_conv').addEventListener('change', () => {
+  const sel = $('f_conv');
+  S.convId = sel.value;
+  const opt = sel.options[sel.selectedIndex];
+  S.convName = sel.value ? ((opt && opt.dataset.name) || sel.value) : '';
+  doSearch();
+});
 $('f_kind').addEventListener('change', () => doSearch());
 $('f_time').addEventListener('change', () => {
   S.time = $('f_time').value;
@@ -537,6 +578,7 @@ $('f_vec').addEventListener('click', () => {
 $('clear').addEventListener('click', () => {
   S.channel = ''; S.conv_kind = ''; S.kind = ''; S.time = ''; S.since = ''; S.until = '';
   S.me = false; S.vec = false; S.convId = ''; S.convName = '';
+  renderConvSelect();
   syncControls();
   doSearch();
 });
@@ -577,6 +619,7 @@ async function boot() {
   parseUrl();
   if (!VEC_OK) S.vec = false;
   $('q').value = S.q;
+  await loadConvs();
   syncControls();
   if (S.q) doSearch(); else renderHome();
 }

@@ -20,7 +20,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from archive_mcp import root, textseg  # noqa: E402
-from archive_mcp.query import run_search  # noqa: E402
+from archive_mcp.query import run_search, list_convs  # noqa: E402
 
 PROTOCOL = "2024-11-05"
 
@@ -67,7 +67,10 @@ def tool_search(a):
     try:
         res = run_search(conn, q, limit=min(int(a.get("limit") or 10), 30),
                          channel=a.get("channel") or None, me=bool(a.get("me")),
-                         conv=a.get("conv") or None, since=a.get("since") or None,
+                         conv=a.get("conv") or None,
+                         conv_exact=a.get("conv_id") or None,
+                         conv_name=a.get("conv_name") or None,
+                         since=a.get("since") or None,
                          until=a.get("until") or None,
                          conv_kind=a.get("conv_kind") or None, kind=a.get("kind") or None)
     finally:
@@ -147,7 +150,10 @@ def tool_semantic(a):
     except Exception as e:  # noqa: BLE001
         return "语义检索不可用：%s" % e, True
     res = vs(q, limit=min(int(a.get("limit") or 8), 20), channel=a.get("channel") or None,
-             me=bool(a.get("me")))
+             me=bool(a.get("me")), conv=a.get("conv") or None,
+             conv_exact=a.get("conv_id") or None, conv_name=a.get("conv_name") or None,
+             conv_kind=a.get("conv_kind") or None, kind=a.get("kind") or None,
+             since=a.get("since") or None, until=a.get("until") or None)
     if not res:
         return "没有语义相近的记录。", False
     out = []
@@ -156,6 +162,31 @@ def tool_semantic(a):
                                        ("我" if r.get("is_me") else r.get("sender_name") or ""),
                                        r.get("kind")] if x)
         out.append(f"{i}. [{r.get('score', 0):.3f}] {head}\n   {str(r.get('text','')).replace(chr(10),' ')[:180]}")
+    return "\n".join(out), False
+
+
+_CH_NAMES = {"wechat": "微信", "claude-code": "Claude Code",
+             "cherry-studio": "Cherry Studio", "dish-rd": "菜品研发"}
+
+
+def tool_convs(a):
+    conn = sqlite3.connect(f"file:{root.records_db()}?mode=ro", uri=True)
+    try:
+        rows = list_convs(conn, channel=a.get("channel") or None,
+                          conv_kind=a.get("conv_kind") or None,
+                          q=(a.get("q") or "").strip() or None,
+                          limit=min(int(a.get("limit") or 200), 500))
+    finally:
+        conn.close()
+    if not rows:
+        return "没有匹配的会话。", False
+    out = []
+    for i, r in enumerate(rows, 1):
+        head = " · ".join(x for x in [
+            _CH_NAMES.get(r["channel"], r["channel"]), r["conv_kind"],
+            r["conv_name"] or r["conv"], "wxid/微信号: %s" % r["conv"],
+            "%d 条" % r["count"], r.get("last_iso") or ""] if x)
+        out.append(f"{i}. {head}")
     return "\n".join(out), False
 
 
@@ -199,11 +230,13 @@ def tool_style(a):
 
 TOOLS = [
     {"name": "archive_search", "title": "搜索 archive 全文",
-     "description": "在用户个人档案（微信聊天 / Claude Code / Cherry Studio / 菜品研发台账，共 24 万条）里做全文检索。可按 channel/conv/conv_kind/kind/me/since/until 筛。需要找用户以前说过的话、聊过的东西时用。",
+     "description": "在用户个人档案（微信聊天 / Claude Code / Cherry Studio / 菜品研发台账，共 24 万条）里做全文检索。可按 channel/conv/conv_id/conv_name/conv_kind/kind/me/since/until 筛（按会话精确筛选用 conv_id=wxid 或 conv_name=当前显示名，选项可先用 archive_convs 列出）。需要找用户以前说过的话、聊过的东西时用。",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "关键词（中文任意词、英文、人名）"},
          "channel": {"type": "string", "description": "wechat | claude-code | cherry-studio | dish-rd"},
          "conv": {"type": "string", "description": "会话名或 id（模糊）"},
+         "conv_id": {"type": "string", "description": "会话 id 精确匹配（wxid / 微信号 / 群 id 等，单选首选）"},
+         "conv_name": {"type": "string", "description": "会话显示名精确匹配（备注或昵称，当前显示的那个；可先用 archive_convs 拿到）"},
          "conv_kind": {"type": "string", "description": "私聊 | 群聊 | 文件传输助手 | session | topic | doc"},
          "kind": {"type": "string", "description": "text | sticker | image | quote | link | voice | video | file..."},
          "me": {"type": "boolean", "description": "只看用户本人发的"},
@@ -233,9 +266,25 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "自然语言描述（一句话也行）"},
          "channel": {"type": "string", "description": "wechat | claude-code | cherry-studio | dish-rd"},
+         "conv": {"type": "string", "description": "会话名或 id（模糊）"},
+         "conv_id": {"type": "string", "description": "会话 id 精确匹配（wxid / 微信号 / 群 id 等，单选首选）"},
+         "conv_name": {"type": "string", "description": "会话显示名精确匹配（备注或昵称，当前显示的那个）"},
+         "conv_kind": {"type": "string", "description": "私聊 | 群聊 | 文件传输助手 | session | topic | doc"},
+         "kind": {"type": "string", "description": "text | sticker | image | quote | link | voice | video | file..."},
+         "since": {"type": "string", "description": "YYYY-MM-DD 起（仅微信有 ts）"},
+         "until": {"type": "string"},
          "me": {"type": "boolean", "description": "只看用户本人发的"},
          "limit": {"type": "integer", "default": 8, "maximum": 20}},
          "required": ["query"], "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "openWorldHint": False}},
+    {"name": "archive_convs", "title": "列出有数据的会话（wxid / 显示名）",
+     "description": "列出有消息数据的会话（可按渠道/会话类型/名称关键词过滤），用于「按会话单选筛选」前先拿 wxid（conv_id）和显示名（conv_name）。只返回有数据的会话。",
+     "inputSchema": {"type": "object", "properties": {
+         "channel": {"type": "string", "description": "wechat | claude-code | cherry-studio | dish-rd"},
+         "conv_kind": {"type": "string", "description": "私聊 | 群聊 | 文件传输助手 | session | topic | doc"},
+         "q": {"type": "string", "description": "按 wxid/微信号 或显示名模糊过滤"},
+         "limit": {"type": "integer", "default": 200, "maximum": 500}},
+         "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "archive_context", "title": "看某个微信会话最近的上下文",
      "description": "返回某个微信会话（按会话名或 wxid）最近 N 条消息。要回消息之前先看上下文，知道这句在聊什么。",
@@ -255,7 +304,8 @@ TOOLS = [
 
 _HANDLERS = {"archive_search": tool_search, "archive_turns": tool_turns,
              "archive_recall": tool_recall, "archive_style": tool_style,
-             "archive_semantic": tool_semantic, "archive_context": tool_context}
+             "archive_semantic": tool_semantic, "archive_convs": tool_convs,
+             "archive_context": tool_context}
 
 
 def _handle(msg):

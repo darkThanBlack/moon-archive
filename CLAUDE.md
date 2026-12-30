@@ -13,7 +13,8 @@
 
 有一个 user 级 MCP 服务 `archive`（`archive_mcp/server.py`，只读数据根的 `mid/` 与 `model/`，不碰 `raw/`），工具：
 
-- `archive_search` — 全文搜（微信 / Claude Code / Cherry Studio / 手工文档）
+- `archive_search` — 全文搜（微信 / Claude Code / Cherry Studio / 手工文档）；按会话精确筛用 `conv_id`（wxid）或 `conv_name`（显示名）
+- `archive_convs` — 列出有数据的会话（wxid / 显示名 / 类型 / 条数），单选筛选用
 - `archive_semantic` — 语义（向量）搜，换了说法也能找（需要 Ollama + 嵌入模型）
 - `archive_turns` — 找相似「对方说 X → 我回 Y」历史回合对
 - `archive_context` — 某会话最近 N 条消息
